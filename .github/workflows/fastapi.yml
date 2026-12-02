@@ -21,6 +21,6 @@ jobs:
       - name: Sync FastAPI extra
         run: uv sync --locked --extra fastapi
       - name: Run FastAPI integration tests
-        run: uv run pytest tests/test_fastapi_integration.py
+        run: uv run pytest tests/test_fastapi_integration.py tests/test_fastapi_reporting.py
       - name: Build package
         run: uv build

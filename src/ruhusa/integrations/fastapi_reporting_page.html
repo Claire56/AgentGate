@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Ruhusa authorization activity</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --surface: #f6f7f9;
+  --text: #1c1f24;
+  --muted: #5b6270;
+  --line: #dde1e7;
+  --allow: #3b6fd8;
+  --deny: #c8433a;
+  --review: #c48a12;
+  --focus: #3b6fd8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171b;
+    --surface: #1d2026;
+    --text: #e6e8eb;
+    --muted: #9aa1ad;
+    --line: #2e333b;
+    --allow: #6f9cf0;
+    --deny: #ec7a70;
+    --review: #e2b34e;
+    --focus: #6f9cf0;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 40px; }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 12px; }
+.subtitle { color: var(--muted); margin: 2px 0 0; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+button[aria-pressed="true"] { border-color: var(--focus); color: var(--focus); }
+button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button:disabled { opacity: 0.6; cursor: progress; }
+.updated { color: var(--muted); font-size: 12px; min-width: 9em; }
+.status {
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--deny);
+  border-radius: 6px;
+  color: var(--deny);
+}
+section { margin-top: 28px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+.stat-label { display: block; color: var(--muted); font-size: 12px; }
+.stat-value { display: block; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat-value.deny { color: var(--deny); }
+.stat-value.review { color: var(--review); }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 28px; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend svg { width: 10px; height: 10px; }
+.chart { width: 100%; height: auto; display: block; }
+.chart text { fill: var(--muted); font-size: 11px; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.fill-allow { fill: var(--allow); }
+.fill-deny { fill: var(--deny); }
+.fill-review { fill: var(--review); }
+.fill-track { fill: var(--line); }
+.caption { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; }
+td.num, th.num { text-align: right; }
+td.empty { color: var(--muted); }
+td.id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
+.share { width: 120px; height: 8px; display: block; }
+.notes { margin-top: 32px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+.notes p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Authorization activity</h1>
+      <p class="subtitle">Ruhusa decisions and human approvals</p>
+    </div>
+    <div class="controls" role="group" aria-label="Time range">
+      <button type="button" data-hours="1" aria-pressed="false">Last hour</button>
+      <button type="button" data-hours="24" aria-pressed="true">Last 24 hours</button>
+      <button type="button" data-hours="168" aria-pressed="false">Last 7 days</button>
+      <button type="button" id="refresh">Refresh</button>
+      <span class="updated" id="updated" aria-live="polite"></span>
+    </div>
+  </header>
+
+  <p class="status" id="status" role="alert" hidden></p>
+
+  <section aria-labelledby="overview-heading">
+    <h2 id="overview-heading">Overview</h2>
+    <div class="stats">
+      <div class="stat"><span class="stat-label">Allowed by Ruhusa</span><span class="stat-value" id="stat-allowed">–</span></div>
+      <div class="stat"><span class="stat-label">Denied</span><span class="stat-value deny" id="stat-denied">–</span></div>
+      <div class="stat"><span class="stat-label">Deny rate</span><span class="stat-value deny" id="stat-deny-rate">–</span></div>
+      <div class="stat"><span class="stat-label">Needed human approval</span><span class="stat-value review" id="stat-review">–</span></div>
+      <div class="stat"><span class="stat-label">Approved by a person</span><span class="stat-value" id="stat-human-approved">–</span></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="decisions-heading">
+    <h2 id="decisions-heading">Decisions over time</h2>
+    <div class="legend" aria-hidden="true">
+      <span><svg viewBox="0 0 10 10"><rect class="fill-allow" width="10" height="10" rx="2"></rect></svg>Allowed</span>
+      <span><svg viewBox="0 0 10 10"><rect class="fill-review" width="10" height="10" rx="2"></rect></svg>Needed human approval</span>
+      <span><svg viewBox="0 0 10 10"><rect class="fill-deny" width="10" height="10" rx="2"></rect></svg>Denied</span>
+    </div>
+    <svg class="chart" id="decisions-chart" viewBox="0 0 720 220" role="img" aria-label="Decisions over time"></svg>
+    <p class="caption" id="decisions-caption"></p>
+  </section>
+
+  <div class="columns">
+    <section aria-labelledby="reasons-heading">
+      <h2 id="reasons-heading">Why requests were denied</h2>
+      <table>
+        <thead><tr><th scope="col">Reason</th><th scope="col" class="num">Denials</th><th scope="col">Share</th></tr></thead>
+        <tbody id="reasons-body"></tbody>
+      </table>
+    </section>
+
+    <section aria-labelledby="principals-heading">
+      <h2 id="principals-heading">Most denied principals</h2>
+      <table>
+        <thead><tr><th scope="col">Principal</th><th scope="col" class="num">Denials</th></tr></thead>
+        <tbody id="principals-body"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <section aria-labelledby="approvals-heading">
+    <h2 id="approvals-heading">Human approvals</h2>
+    <div class="stats">
+      <div class="stat"><span class="stat-label">Waiting for review</span><span class="stat-value review" id="queue-pending">–</span></div>
+      <div class="stat"><span class="stat-label">Oldest waiting</span><span class="stat-value" id="queue-oldest">–</span></div>
+      <div class="stat"><span class="stat-label">Expiring within 15 minutes</span><span class="stat-value review" id="queue-expiring">–</span></div>
+      <div class="stat"><span class="stat-label">Approved, not used yet</span><span class="stat-value" id="queue-unused">–</span></div>
+    </div>
+    <div class="columns">
+      <section aria-labelledby="outcomes-heading">
+        <h2 id="outcomes-heading">Outcomes of requests made in this period</h2>
+        <table>
+          <tbody>
+            <tr><th scope="row">Requested</th><td class="num" id="out-requested">–</td></tr>
+            <tr><th scope="row">Approved by a person</th><td class="num" id="out-approved">–</td></tr>
+            <tr><th scope="row">Rejected</th><td class="num" id="out-rejected">–</td></tr>
+            <tr><th scope="row">Used after approval</th><td class="num" id="out-consumed">–</td></tr>
+            <tr><th scope="row">Expired</th><td class="num" id="out-expired">–</td></tr>
+            <tr><th scope="row">Revoked</th><td class="num" id="out-revoked">–</td></tr>
+            <tr><th scope="row">Still waiting</th><td class="num" id="out-pending">–</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section aria-labelledby="speed-heading">
+        <h2 id="speed-heading">Reviewer decisions</h2>
+        <table>
+          <tbody>
+            <tr><th scope="row">Approval rate</th><td class="num" id="out-rate">–</td></tr>
+            <tr><th scope="row">Median time to decision</th><td class="num" id="out-median">–</td></tr>
+            <tr><th scope="row">95th percentile time to decision</th><td class="num" id="out-p95">–</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </section>
+
+  <div class="notes">
+    <p>“Allowed by Ruhusa” means the request was permitted. It does not confirm that the action ran.</p>
+    <p>Requests denied because the audit log could not be written are not stored in the audit log and are not counted here.</p>
+    <p>Approver identities are recorded by your application and are not verified by Ruhusa.</p>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var BUCKET_SECONDS = { 1: 300, 24: 3600, 168: 21600 };
+  var REFRESH_MS = 60000;
+  var REASON_LABELS = {
+    task_expired: "Task expired",
+    delegation: "Invalid delegation chain",
+    invocation_provenance: "Invocation provenance mismatch",
+    tool_identity: "Untrusted tool identity",
+    grant_integrity: "Grant not issued or altered",
+    grant_revoked: "Grant revoked",
+    scope: "Outside delegated scope",
+    no_policy_matched: "No policy matched",
+    policy_rule: "Denied by a policy rule",
+    dependency_unavailable: "Dependency unavailable (failed closed)",
+    audit_unavailable: "Audit log unavailable"
+  };
+
+  var hours = 24;
+  var loading = false;
+  var numberFormat = new Intl.NumberFormat();
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  function setText(id, value) {
+    byId(id).textContent = value;
+  }
+
+  function clear(node) {
+    while (node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+  }
+
+  function svg(tag, attributes) {
+    var node = document.createElementNS(SVG_NS, tag);
+    Object.keys(attributes || {}).forEach(function (name) {
+      node.setAttribute(name, String(attributes[name]));
+    });
+    return node;
+  }
+
+  function cell(text, className) {
+    var td = document.createElement("td");
+    td.textContent = text;
+    if (className) {
+      td.className = className;
+    }
+    return td;
+  }
+
+  function formatCount(value) {
+    return value === null || value === undefined ? "–" : numberFormat.format(value);
+  }
+
+  function formatRate(value) {
+    return value === null || value === undefined ? "–" : (value * 100).toFixed(1) + "%";
+  }
+
+  function formatDuration(seconds) {
+    if (seconds === null || seconds === undefined) {
+      return "–";
+    }
+    var s = Math.round(seconds);
+    if (s < 60) {
+      return s + "s";
+    }
+    if (s < 3600) {
+      return Math.round(s / 60) + "m";
+    }
+    if (s < 86400) {
+      return withRemainder(Math.floor(s / 3600), "h", Math.round((s % 3600) / 60), "m");
+    }
+    return withRemainder(Math.floor(s / 86400), "d", Math.round((s % 86400) / 3600), "h");
+  }
+
+  function withRemainder(whole, wholeUnit, rest, restUnit) {
+    return rest ? whole + wholeUnit + " " + rest + restUnit : whole + wholeUnit;
+  }
+
+  function formatTime(iso) {
+    var date = new Date(iso);
+    var options = hours > 24
+      ? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }
+      : { hour: "2-digit", minute: "2-digit" };
+    return date.toLocaleString(undefined, options);
+  }
+
+  function windowParams() {
+    var end = new Date();
+    end.setSeconds(0, 0);
+    var start = new Date(end.getTime() - hours * 3600 * 1000);
+    return { start: start.toISOString(), end: end.toISOString() };
+  }
+
+  function requestError(status) {
+    var error = new Error("request failed with status " + status);
+    error.status = status;
+    return error;
+  }
+
+  function getJson(endpoint, range, extra) {
+    var params = new URLSearchParams(range);
+    Object.keys(extra || {}).forEach(function (name) {
+      params.set(name, String(extra[name]));
+    });
+    return fetch(endpoint + "?" + params.toString(), {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json" }
+    }).then(function (response) {
+      if (!response.ok) {
+        throw requestError(response.status);
+      }
+      return response.json();
+    });
+  }
+
+  function messageFor(error) {
+    if (error && (error.status === 401 || error.status === 403)) {
+      return "You do not have access to these metrics.";
+    }
+    if (error && error.status === 503) {
+      return "Metrics are unavailable right now: Ruhusa could not read its data store.";
+    }
+    if (error && error.status === 422) {
+      return "This time range is not allowed by this deployment.";
+    }
+    return "Metrics could not be loaded. Check your connection and try again.";
+  }
+
+  function showStatus(message) {
+    var status = byId("status");
+    status.textContent = message || "";
+    status.hidden = !message;
+  }
+
+  function renderSummary(summary) {
+    var decisions = summary.decisions;
+    setText("stat-allowed", formatCount(decisions.allowed));
+    setText("stat-denied", formatCount(decisions.denied));
+    setText("stat-deny-rate", formatRate(decisions.deny_rate));
+    setText("stat-review", formatCount(decisions.require_approval));
+    setText("stat-human-approved", formatCount(summary.human_approved));
+  }
+
+  function renderDecisions(data) {
+    var chart = byId("decisions-chart");
+    clear(chart);
+    var buckets = data.buckets;
+    var width = 720;
+    var height = 220;
+    var left = 44;
+    var right = 8;
+    var top = 10;
+    var bottom = 26;
+    var plotWidth = width - left - right;
+    var plotHeight = height - top - bottom;
+
+    var max = 0;
+    var totals = { allowed: 0, denied: 0, review: 0 };
+    buckets.forEach(function (b) {
+      max = Math.max(max, b.allowed + b.denied + b.require_approval);
+      totals.allowed += b.allowed;
+      totals.denied += b.denied;
+      totals.review += b.require_approval;
+    });
+    var scaleMax = Math.max(max, 1);
+
+    [0, 0.5, 1].forEach(function (fraction) {
+      var y = top + plotHeight - fraction * plotHeight;
+      chart.appendChild(svg("line", { class: "grid", x1: left, x2: width - right, y1: y, y2: y }));
+      var label = svg("text", { x: left - 6, y: y + 4, "text-anchor": "end" });
+      label.textContent = numberFormat.format(Math.round(scaleMax * fraction));
+      chart.appendChild(label);
+    });
+
+    var slot = plotWidth / Math.max(buckets.length, 1);
+    var barWidth = Math.max(slot * 0.7, 1);
+    buckets.forEach(function (b, index) {
+      var x = left + index * slot + (slot - barWidth) / 2;
+      var y = top + plotHeight;
+      var group = svg("g");
+      [
+        ["fill-allow", b.allowed],
+        ["fill-review", b.require_approval],
+        ["fill-deny", b.denied]
+      ].forEach(function (part) {
+        var h = (part[1] / scaleMax) * plotHeight;
+        if (h > 0) {
+          y -= h;
+          group.appendChild(svg("rect", { class: part[0], x: x, y: y, width: barWidth, height: h }));
+        }
+      });
+      var title = svg("title");
+      title.textContent = formatTime(b.start) + ": " + b.allowed + " allowed, " +
+        b.require_approval + " needed approval, " + b.denied + " denied";
+      group.appendChild(title);
+      chart.appendChild(group);
+    });
+
+    var tickIndexes = buckets.length > 1 ? [0, Math.floor((buckets.length - 1) / 2), buckets.length - 1] : [0];
+    tickIndexes.forEach(function (index, position) {
+      if (!buckets[index]) {
+        return;
+      }
+      var anchor = position === 0 ? "start" : (position === tickIndexes.length - 1 ? "end" : "middle");
+      var x = position === 0 ? left : (anchor === "end" ? width - right : left + (index + 0.5) * slot);
+      var label = svg("text", { x: x, y: height - 8, "text-anchor": anchor });
+      label.textContent = formatTime(buckets[index].start);
+      chart.appendChild(label);
+    });
+
+    chart.setAttribute(
+      "aria-label",
+      "Decisions over time: " + totals.allowed + " allowed, " + totals.review +
+        " needed human approval, " + totals.denied + " denied"
+    );
+    setText(
+      "decisions-caption",
+      "Decisions per " + formatDuration(data.bucket_seconds) + ". Hover a bar for its counts."
+    );
+  }
+
+  function emptyRow(body, columns, text) {
+    var row = document.createElement("tr");
+    var td = cell(text, "empty");
+    td.colSpan = columns;
+    row.appendChild(td);
+    body.appendChild(row);
+  }
+
+  function shareBar(count, total) {
+    var bar = svg("svg", { class: "share", viewBox: "0 0 120 8", "aria-hidden": "true" });
+    bar.appendChild(svg("rect", { class: "fill-track", width: 120, height: 8, rx: 2 }));
+    bar.appendChild(svg("rect", { class: "fill-deny", width: total ? (120 * count) / total : 0, height: 8, rx: 2 }));
+    var td = document.createElement("td");
+    td.appendChild(bar);
+    return td;
+  }
+
+  function renderDenials(data) {
+    var reasons = byId("reasons-body");
+    clear(reasons);
+    var total = data.categories.reduce(function (sum, c) { return sum + c.count; }, 0);
+    if (!data.categories.length) {
+      emptyRow(reasons, 3, "No denials in this period.");
+    }
+    data.categories.forEach(function (c) {
+      var row = document.createElement("tr");
+      row.appendChild(cell(REASON_LABELS[c.category] || c.category));
+      row.appendChild(cell(formatCount(c.count), "num"));
+      row.appendChild(shareBar(c.count, total));
+      reasons.appendChild(row);
+    });
+
+    var principals = byId("principals-body");
+    clear(principals);
+    if (!data.top_principals.length) {
+      emptyRow(principals, 2, "No denials in this period.");
+    }
+    data.top_principals.forEach(function (p) {
+      var row = document.createElement("tr");
+      row.appendChild(cell(p.principal_id, "id"));
+      row.appendChild(cell(formatCount(p.count), "num"));
+      principals.appendChild(row);
+    });
+  }
+
+  function renderApprovals(data) {
+    var queue = data.queue;
+    var outcomes = data.outcomes;
+    setText("queue-pending", formatCount(queue.pending));
+    setText("queue-oldest", formatDuration(queue.oldest_pending_age_seconds));
+    setText("queue-expiring", formatCount(queue.expiring_soon));
+    setText("queue-unused", formatCount(queue.approved_unused));
+    setText("out-requested", formatCount(outcomes.requested));
+    setText("out-approved", formatCount(outcomes.human_approved));
+    setText("out-rejected", formatCount(outcomes.rejected));
+    setText("out-consumed", formatCount(outcomes.consumed));
+    setText("out-expired", formatCount(outcomes.expired));
+    setText("out-revoked", formatCount(outcomes.revoked));
+    setText("out-pending", formatCount(outcomes.pending));
+    setText("out-rate", formatRate(outcomes.approval_rate));
+    setText("out-median", formatDuration(outcomes.median_time_to_decision_seconds));
+    setText("out-p95", formatDuration(outcomes.p95_time_to_decision_seconds));
+  }
+
+  function resetAll() {
+    document.querySelectorAll(".stat-value, td.num").forEach(function (node) {
+      node.textContent = "–";
+    });
+    clear(byId("decisions-chart"));
+    clear(byId("reasons-body"));
+    clear(byId("principals-body"));
+    setText("decisions-caption", "");
+  }
+
+  function setBusy(busy) {
+    loading = busy;
+    document.querySelectorAll("button").forEach(function (button) {
+      button.disabled = busy;
+    });
+  }
+
+  function load() {
+    if (loading) {
+      return;
+    }
+    setBusy(true);
+    var range = windowParams();
+    Promise.all([
+      getJson("summary", range),
+      getJson("decisions", range, { bucket_seconds: BUCKET_SECONDS[hours] }),
+      getJson("denials", range, { limit: 10 }),
+      getJson("approvals", range)
+    ]).then(function (results) {
+      renderSummary(results[0]);
+      renderDecisions(results[1]);
+      renderDenials(results[2]);
+      renderApprovals(results[3]);
+      showStatus(null);
+      setText("updated", "Updated " + new Date().toLocaleTimeString());
+    }).catch(function (error) {
+      resetAll();
+      showStatus(messageFor(error));
+      setText("updated", "");
+    }).then(function () {
+      setBusy(false);
+    });
+  }
+
+  document.querySelectorAll("button[data-hours]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      hours = Number(button.getAttribute("data-hours"));
+      document.querySelectorAll("button[data-hours]").forEach(function (other) {
+        other.setAttribute("aria-pressed", String(other === button));
+      });
+      load();
+    });
+  });
+  byId("refresh").addEventListener("click", load);
+
+  setInterval(function () {
+    if (document.visibilityState === "visible") {
+      load();
+    }
+  }, REFRESH_MS);
+  load();
+})();
+</script>
+</body>
+</html>
